@@ -21,6 +21,12 @@
 
   <main class="grid">
     <div class="bar">
+      <div class="views" role="group" aria-label="Vista delle tavole">
+        <button type="button" data-v="both" aria-pressed="true">Doppia vista</button>
+        <button type="button" data-v="front" aria-pressed="false">Anteriore</button>
+        <button type="button" data-v="back" aria-pressed="false">Posteriore</button>
+      </div>
+      <button id="zoomreset" type="button" hidden>Ripristina zoom</button>
       <button id="clear" type="button">Cancella selezione</button>
     </div>
     <section class="plate" aria-label="Tavola anatomica">

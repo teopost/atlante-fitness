@@ -50,9 +50,11 @@ h2{font:600 clamp(24px,3vw,32px)/1.1 "Cormorant Garamond",serif;margin:0}
 .sub2{margin:.2em 0 1em;font-style:italic;color:var(--ink2)}
 
 button{
-  cursor:pointer;min-height:44px;padding:0 16px;background:transparent;border:1px solid var(--rule);border-radius:0;
+  cursor:pointer;min-height:44px;padding:0 4px;background:transparent;border:0;border-radius:0;
+  transition:color .15s;
 }
-button:hover{background:var(--faint)}
+button:hover{color:var(--hov)}
+button:hover .n,button:hover .l{color:inherit}
 #clear{font-style:italic;margin-left:auto}
 
 /* Griglia principale */
@@ -64,6 +66,14 @@ button:hover{background:var(--faint)}
 
 .figs{display:flex;justify-content:center;gap:2%;margin-top:6px}
 .figs figure{margin:0;flex:0 1 50%;text-align:center}
+.figs.one figure{flex-basis:78%}
+.zw{overflow:hidden}
+.figs.one svg{touch-action:none;overscroll-behavior:contain;transform-origin:0 0}
+.figs.one svg.zoomed{cursor:grab}
+.figs.one svg.zoomed:active{cursor:grabbing}
+#zoomreset{font-style:italic}
+.views{display:flex;flex-wrap:wrap;gap:0 14px;font-style:italic}
+.views button[aria-pressed=true]{color:var(--sel);font-weight:600}
 .figs svg{width:100%;height:auto;max-height:88vh;display:block;margin:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 figcaption{font-style:italic;color:var(--ink2);font-size:15px;margin-top:2px}
 figcaption b{font:600 17px "Cormorant Garamond",serif;font-style:normal;color:var(--ink)}
@@ -96,14 +106,12 @@ figcaption b{font:600 17px "Cormorant Garamond",serif;font-style:normal;color:va
 .dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:.6em 0}
 .dl dt{font-style:italic;color:var(--ink2)}
 .dl dd{margin:0}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin:.3em 0}
-.chip{min-height:40px;padding:0 12px;font-size:16px;background:light-dark(#fbf6ea,#1b1510);text-align:left}
+.chips{display:flex;flex-wrap:wrap;gap:0 18px;margin:.3em 0}
+.chip{min-height:40px;padding:0 2px;font-size:16px;text-align:left}
 .chip .n{font-style:italic;color:var(--ink2);margin-right:5px;font-size:14px}
-.chip.p{border-color:var(--pri);box-shadow:inset 4px 0 0 var(--pri)}
-.chip.s{border-color:var(--sec);box-shadow:inset 4px 0 0 var(--sec)}
-.chip.st{border-color:var(--st);box-shadow:inset 4px 0 0 var(--st)}
 .none{font-style:italic;color:var(--ink2)}
-.selrow{display:flex;flex-wrap:wrap;gap:6px;margin:.2em 0 .6em}
+.selrow{display:flex;flex-wrap:wrap;gap:0 18px;margin:.2em 0 .6em}
+.selrow .chip{color:var(--sel);font-weight:600}
 .selrow .chip::after{content:"×";margin-left:8px;color:var(--ink2)}
 details.mu{border-top:1px solid var(--faint);padding:4px 0}
 details.mu summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font:600 22px "Cormorant Garamond",serif;gap:8px}

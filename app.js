@@ -9,7 +9,12 @@ const E = {};
 EXERCISES.forEach(e => { E[e.id] = e; });
 const ROLES = [['p', 'Principali'], ['s', 'Secondari'], ['st', 'Stabilizzatori']];
 
-let state = { sel: [], ex: null, focus: null };
+let state = { sel: [], ex: null, focus: null, view: 'both' };
+const VIEWS = {
+  both: ['Tavole I–II', 'Facies anterior et posterior'],
+  front: ['Tavola I', 'Facies anterior'],
+  back: ['Tavola II', 'Facies posterior'],
+};
 
 /* ---------- Disegno delle tavole ---------- */
 const pts = p => { const P = []; for (let i = 0; i < p.length; i += 2) P.push([p[i], p[i + 1]]); return P; };
@@ -40,11 +45,11 @@ function plate(v) {
   const fig = v === 'front' ? 1 : 2;
   /* stesso riquadro per le due tavole, così figure e didascalie restano allineate */
   const VW = Math.max(PLATES.front.w, PLATES.back.w), VH = Math.max(PLATES.front.h, PLATES.back.h);
-  return `<svg viewBox="0 0 ${VW} ${VH}" role="img" aria-label="Figura ${fig}: ${F.title}">
+  return `<div class="zw"><svg viewBox="0 0 ${VW} ${VH}" role="img" aria-label="Figura ${fig}: ${F.title}">
     <g transform="translate(${(VW - F.w) / 2},${VH - F.h})">
     <image class="pic" href="${F.img}" width="${F.w}" height="${F.h}"/>
     ${shapes.map(([id, p]) => `<path class="m" data-m="${id}" d="${smooth(p)}"/>`).join('')}
-    <g class="nums">${nums}</g></g></svg>
+    <g class="nums">${nums}</g></g></svg></div>
     <figcaption><b>Fig. ${fig}.</b> ${F.title}</figcaption>`;
 }
 $('fig-front').innerHTML = plate('front');
@@ -81,7 +86,7 @@ function muscleBody(id) {
     <dl class="dl"><dt>Funzione principale</dt><dd>${esc(m.fn)}</dd><dt>Distretto</dt><dd>${REGIONI.find(x => x[0] === m.r)[1]}</dd></dl>
     <h4>${sw('p')}Esercizi principali</h4>${list(r.p, chipE, 'p')}
     <h4>${sw('s')}Esercizi secondari</h4>${list(r.s, chipE, 's')}
-    <h4>${sw('st')}Stabilizzatore <small class="none">(fissa e controlla il movimento)</small></h4>${list(r.st, chipE, 'st')}`;
+    <h4>${sw('st')}Stabilizzatore</h4>${list(r.st, chipE, 'st')}`;
 }
 function panel() {
   const P = $('panel');
@@ -116,6 +121,12 @@ function panel() {
 /* ---------- Aggiornamento ---------- */
 function update() {
   const figs = $('figs');
+  const v = VIEWS[state.view] ? state.view : 'both';
+  $('fig-front').hidden = v === 'back';
+  $('fig-back').hidden = v === 'front';
+  figs.classList.toggle('one', v !== 'both');
+  document.querySelectorAll('.views button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+  [$('tavola').textContent, $('sezione').textContent] = VIEWS[v];
   figs.classList.toggle('ex', !!state.ex);
   figs.classList.toggle('foc', !state.ex && state.sel.length > 0);
   document.querySelectorAll('.figs .m').forEach(p => p.classList.remove('sel', 'r-p', 'r-s', 'r-st'));
@@ -142,6 +153,161 @@ function selectExercise(id) {
 function clearAll() { state.ex = null; state.sel = []; update(); }
 const narrow = () => innerWidth <= 900;
 
+/* ---------- Zoom nelle viste singole (rotella, pinch, trascinamento) ----------
+   Durante il gesto la figura si muove con una trasformazione CSS (composta dalla GPU, fluida);
+   a gesto finito la vista si fissa nel viewBox e la figura torna nitida. */
+const ZVW = Math.max(PLATES.front.w, PLATES.back.w), ZVH = Math.max(PLATES.front.h, PLATES.back.h);
+const z0 = () => ({ s: 1, x: 0, y: 0 });
+const C = { front: z0(), back: z0() };   /* vista fissata nel viewBox */
+const L = { front: z0(), back: z0() };   /* vista mostrata durante il gesto */
+const T = { front: z0(), back: z0() };   /* vista d'arrivo: la rotella anima L verso T */
+const A = {};                            /* punto d'ancoraggio (pagina) dell'animazione della rotella */
+const G = {};                            /* geometria misurata all'inizio del gesto (coordinate di pagina) */
+let raf = 0, commitT = 0;
+const svgOf = v => $('fig-' + v).querySelector('svg');
+const single = () => $('figs').classList.contains('one');
+function clampZ(z) {
+  z.s = Math.min(8, Math.max(1, z.s));
+  const w = ZVW / z.s, h = ZVH / z.s;
+  z.x = Math.min(ZVW - w, Math.max(0, z.x));
+  z.y = Math.min(ZVH - h, Math.max(0, z.y));
+}
+function geo(v) {
+  if (G[v]) return G[v];
+  const svg = svgOf(v), r = svg.getBoundingClientRect(), m = svg.getScreenCTM(), c = C[v];
+  svg.style.willChange = 'transform';
+  return G[v] = { l: r.left + scrollX, t: r.top + scrollY, ex: m.e + scrollX + m.a * c.x, ey: m.f + scrollY + m.d * c.y, k: m.a };
+}
+function step(v) {                      /* avvicina L a T; vero se c'è ancora strada da fare */
+  const l = L[v], t = T[v], g = G[v];
+  if (Math.abs(Math.log(t.s / l.s)) < 0.002 && Math.abs(t.x - l.x) < 0.5 && Math.abs(t.y - l.y) < 0.5) { L[v] = { ...t }; return false; }
+  const a = A[v];
+  l.s *= Math.pow(t.s / l.s, 0.3);
+  if (a) {                               /* il punto sotto il cursore resta fermo anche durante l'animazione */
+    const kt = g.k * t.s / C[v].s, kl = g.k * l.s / C[v].s;
+    l.x = t.x + (a.x - g.ex) / kt - (a.x - g.ex) / kl;
+    l.y = t.y + (a.y - g.ey) / kt - (a.y - g.ey) / kl;
+  } else { l.x += (t.x - l.x) * 0.3; l.y += (t.y - l.y) * 0.3; }
+  return true;
+}
+let animating = false;
+function draw() {
+  raf = 0; animating = false;
+  ['front', 'back'].forEach(v => {
+    const g = G[v]; if (!g) return;
+    if (step(v)) animating = true;
+    const c = C[v], l = L[v], k = l.s / c.s;
+    const tx = (1 - k) * (g.ex - g.l) + k * g.k * (c.x - l.x);
+    const ty = (1 - k) * (g.ey - g.t) + k * g.k * (c.y - l.y);
+    const svg = svgOf(v);
+    svg.style.transform = `translate(${tx.toFixed(2)}px,${ty.toFixed(2)}px) scale(${k.toFixed(4)})`;
+    svg.classList.toggle('zoomed', l.s > 1.001);
+  });
+  $('zoomreset').hidden = !(T.front.s > 1.001 || T.back.s > 1.001);
+  if (animating) raf = requestAnimationFrame(draw);
+  else { clearTimeout(commitT); commitT = setTimeout(commit, zp.size ? 400 : 250); }
+}
+function schedule() {
+  clearTimeout(commitT);
+  if (!raf) raf = requestAnimationFrame(draw);
+}
+function commit() {
+  clearTimeout(commitT);
+  if (zp.size || animating) { commitT = setTimeout(commit, 250); return; }   /* non fissare a metà di un gesto */
+  if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  ['front', 'back'].forEach(v => {
+    if (!G[v]) return;
+    const svg = svgOf(v), l = L[v] = { ...T[v] };
+    svg.setAttribute('viewBox', `${l.x.toFixed(1)} ${l.y.toFixed(1)} ${(ZVW / l.s).toFixed(1)} ${(ZVH / l.s).toFixed(1)}`);
+    svg.style.transform = ''; svg.style.willChange = '';
+    svg.classList.toggle('zoomed', l.s > 1.001);
+    C[v] = { ...l }; delete G[v];
+  });
+  $('zoomreset').hidden = !(T.front.s > 1.001 || T.back.s > 1.001);
+}
+function resetZoom() {
+  clearTimeout(commitT); if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  ['front', 'back'].forEach(v => {
+    C[v] = z0(); L[v] = z0(); T[v] = z0(); delete G[v]; delete A[v];
+    const svg = svgOf(v);
+    svg.setAttribute('viewBox', `0 0 ${ZVW} ${ZVH}`);
+    svg.style.transform = ''; svg.style.willChange = '';
+    svg.classList.remove('zoomed');
+  });
+  $('zoomreset').hidden = true;
+}
+function zoomAt(v, cx, cy, f, now) {     /* il punto sotto il cursore (o tra le dita) resta fermo */
+  const g = geo(v), t = T[v], c = C[v];
+  const px = cx + scrollX, py = cy + scrollY;
+  let kc = g.k * t.s / c.s;
+  const ux = t.x + (px - g.ex) / kc, uy = t.y + (py - g.ey) / kc;
+  t.s = Math.min(8, Math.max(1, t.s * f));
+  kc = g.k * t.s / c.s;
+  t.x = ux - (px - g.ex) / kc; t.y = uy - (py - g.ey) / kc;
+  clampZ(t);
+  if (now) { L[v] = { ...t }; delete A[v]; } else A[v] = { x: px, y: py };
+  schedule();
+}
+function panBy(v, dx, dy) {              /* il trascinamento segue il dito senza ritardo */
+  const g = geo(v), t = T[v], kc = g.k * t.s / C[v].s;
+  t.x -= dx / kc; t.y -= dy / kc;
+  clampZ(t); L[v] = { ...t }; delete A[v];
+  schedule();
+}
+const zp = new Map();                    /* puntatori attivi sulla figura */
+let zStart = null, zMoved = false, zDragged = false;
+const mid = () => { const a = [...zp.values()]; return [(a[0].x + a[1].x) / 2, (a[0].y + a[1].y) / 2, Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y)]; };
+['front', 'back'].forEach(v => {
+  const svg = svgOf(v);
+  svg.addEventListener('wheel', e => {
+    if (!single()) return;
+    if (e.ctrlKey) e.preventDefault();                               /* pinch del trackpad: mai zoom della pagina */
+    if (e.deltaY > 0 && T[v].s <= 1.001) return;                    /* a zoom minimo la rotella in giù scorre la pagina */
+    e.preventDefault();
+    const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    zoomAt(v, e.clientX, e.clientY, Math.exp(-d * 0.002));
+  }, { passive: false });
+  svg.addEventListener('pointerdown', e => {
+    if (!single() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!zp.size) { zMoved = false; zDragged = false; }
+    zp.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    zStart = { x: e.clientX, y: e.clientY };
+  });
+  svg.addEventListener('pointermove', e => {
+    const prev = zp.get(e.pointerId); if (!prev) return;
+    if (zp.size >= 2) {
+      const [mx, my, d] = mid();
+      zp.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const [nx, ny, nd] = mid();
+      if (d > 0) zoomAt(v, nx, ny, nd / d, true);
+      panBy(v, nx - mx, ny - my);
+      if (!zMoved) { setHover(null); tip.hidden = true; }
+      zMoved = zDragged = true;
+      return;
+    }
+    zp.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!zMoved && Math.hypot(e.clientX - zStart.x, e.clientY - zStart.y) > 6) {
+      zMoved = zDragged = true;
+      setHover(null); tip.hidden = true;
+      if (T[v].s > 1.001 || e.pointerType === 'touch') svg.setPointerCapture(e.pointerId);
+    }
+    if (!zMoved) return;
+    if (T[v].s > 1.001) panBy(v, e.clientX - prev.x, e.clientY - prev.y);
+    else if (e.pointerType === 'touch') window.scrollBy(0, prev.y - e.clientY);   /* senza zoom il dito scorre la pagina */
+  });
+  const up = e => {
+    zp.delete(e.pointerId);
+    if (!zp.size) zMoved = false;
+    if (zp.size === 1) { const [p] = zp.values(); zStart = { ...p }; }
+    if (!zp.size && Object.keys(G).length && !animating) { clearTimeout(commitT); commitT = setTimeout(commit, 120); }
+  };
+  svg.addEventListener('pointerup', up);
+  svg.addEventListener('pointercancel', up);
+});
+/* dopo un trascinamento o un pinch il rilascio non seleziona il muscolo */
+$('figs').addEventListener('click', e => { if (zDragged) { zDragged = false; e.stopImmediatePropagation(); } }, true);
+$('zoomreset').addEventListener('click', resetZoom);
+
 /* ---------- Annotazione al passaggio ---------- */
 const tip = $('tip');
 let hovId = null, tipTimer = 0;
@@ -166,7 +332,7 @@ function moveTip(x, y) {
 }
 const figsEl = $('figs');
 figsEl.addEventListener('pointerover', e => {
-  const p = e.target.closest('.m'); if (!p) return;
+  const p = e.target.closest('.m'); if (!p || zMoved || Object.keys(G).length) return;   /* niente ridisegni durante zoom e trascinamento */
   clearTimeout(tipTimer);
   setHover(p.dataset.m);
   showTip(p.dataset.m, e.clientX, e.clientY);
@@ -183,7 +349,7 @@ let lp = null, lpDone = false;
 const lpCancel = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
 figsEl.addEventListener('pointerdown', e => {
   lpCancel(); lpDone = false;
-  if (e.pointerType !== 'touch') return;
+  if (e.pointerType !== 'touch' || zp.size > 1) return;
   const p = e.target.closest('.m'); if (!p) return;
   lp = { x: e.clientX, y: e.clientY, t: setTimeout(() => {
     lp = null; lpDone = true;
@@ -203,6 +369,8 @@ figsEl.addEventListener('click', e => {
 /* ---------- Controlli ---------- */
 $('clear').addEventListener('click', clearAll);
 document.addEventListener('click', e => {
+  const bv = e.target.closest('button[data-v]');
+  if (bv) { if (state.view !== bv.dataset.v) resetZoom(); state.view = bv.dataset.v; update(); return; }
   const rm = e.target.closest('button[data-rm]');
   if (rm) { state.sel = state.sel.filter(x => x !== rm.dataset.rm); update(); return; }
   const bm = e.target.closest('button[data-m]');
@@ -225,7 +393,7 @@ document.addEventListener('keydown', e => {
 /* ---------- Avvio, con ripristino dello stato dopo un aggiornamento ---------- */
 const start = d => {
   if (d && Array.isArray(d.sel)) state = { ...state, ...d };
-  delete state.view;
+  state.view = 'both';   /* all'avvio sempre la doppia vista */
   update();
 };
 window.claude?.hot?.snapshot?.(() => state);
