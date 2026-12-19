@@ -140,7 +140,6 @@ function update() {
     const e = E[state.ex];
     ROLES.forEach(([k]) => e[k].forEach(id => (els[id] || []).forEach(p => p.classList.add('r-' + k))));
   } else state.sel.forEach(id => (els[id] || []).forEach(p => p.classList.add('sel')));
-  $('key').hidden = !state.ex;
   document.querySelectorAll('.idx .lk').forEach(b => b.classList.toggle('on',
     b.dataset.m ? state.sel.includes(b.dataset.m) : b.dataset.e === state.ex));
   panel();
