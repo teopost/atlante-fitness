@@ -48,6 +48,7 @@ function plate(v) {
   return `<div class="zw"><svg viewBox="0 0 ${VW} ${VH}" role="img" aria-label="Figura ${fig}: ${F.title}">
     <g transform="translate(${(VW - F.w) / 2},${VH - F.h})">
     <image class="pic" href="${F.img}" width="${F.w}" height="${F.h}"/>
+    <image class="pic pic-s" href="${F.img.replace('.webp', '-seppia.webp')}" width="${F.w}" height="${F.h}"/>
     ${shapes.map(([id, p]) => `<path class="m" data-m="${id}" d="${smooth(p)}"/>`).join('')}
     <g class="nums">${nums}</g></g></svg></div>
     <figcaption><b>Fig. ${fig}.</b> ${F.title}</figcaption>`;
@@ -254,23 +255,50 @@ function panBy(v, dx, dy) {              /* il trascinamento segue il dito senza
   clampZ(t); L[v] = { ...t }; delete A[v];
   schedule();
 }
+/* Trackpad o rotella? Su Mac (Chrome, Safari, Firefox) lo scorrimento del trackpad ha wheelDeltaY = -3 × deltaY,
+   la rotella del mouse no (scatti da 120, oppure righe). Il verdetto "trackpad" vale per tutta la raffica di eventi. */
+let tpUntil = 0;
+function fromTrackpad(e) {
+  const now = performance.now();
+  const tp = e.deltaMode === 0 && (e.wheelDeltaY ? Math.abs(e.wheelDeltaY + 3 * e.deltaY) < 1.5 : e.deltaX !== 0 || e.wheelDeltaY === 0);
+  if (tp) tpUntil = now + 400;
+  return now < tpUntil;
+}
 const zp = new Map();                    /* puntatori attivi sulla figura */
-let zStart = null, zMoved = false, zDragged = false;
+let zStart = null, zMoved = false, zDragged = false, zMulti = false, lastTap = null;
 const mid = () => { const a = [...zp.values()]; return [(a[0].x + a[1].x) / 2, (a[0].y + a[1].y) / 2, Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y)]; };
 ['front', 'back'].forEach(v => {
   const svg = svgOf(v);
   svg.addEventListener('wheel', e => {
     if (!single()) return;
-    if (e.ctrlKey) e.preventDefault();                               /* pinch del trackpad: mai zoom della pagina */
-    if (e.deltaY > 0 && T[v].s <= 1.001) return;                    /* a zoom minimo la rotella in giù scorre la pagina */
-    e.preventDefault();
     const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    if (e.ctrlKey) {                     /* pinch del trackpad (Chrome, Firefox, Edge): segue le dita, mai zoom della pagina */
+      e.preventDefault();
+      zoomAt(v, e.clientX, e.clientY, Math.exp(-d * 0.01), true);
+      return;
+    }
+    if (fromTrackpad(e)) return;         /* scorrimento a due dita del trackpad: scorre la pagina, lo zoom è solo col pinch */
+    if (d > 0 && T[v].s <= 1.001) return;                           /* a zoom minimo la rotella in giù scorre la pagina */
+    e.preventDefault();
     zoomAt(v, e.clientX, e.clientY, Math.exp(-d * 0.002));
   }, { passive: false });
+  /* pinch del trackpad in Safari su Mac: eventi gesture con scala cumulativa.
+     Su iPhone/iPad le dita sono già gestite come puntatori, quindi qui si blocca solo lo zoom della pagina. */
+  let gScale = 1;
+  svg.addEventListener('gesturestart', e => { if (!single()) return; e.preventDefault(); gScale = 1; });
+  svg.addEventListener('gesturechange', e => {
+    if (!single()) return;
+    e.preventDefault();
+    if (zp.size) return;
+    zoomAt(v, e.clientX, e.clientY, e.scale / gScale, true);
+    gScale = e.scale;
+  });
+  svg.addEventListener('gestureend', e => { if (single()) e.preventDefault(); });
   svg.addEventListener('pointerdown', e => {
     if (!single() || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    if (!zp.size) { zMoved = false; zDragged = false; }
+    if (!zp.size) { zMoved = false; zDragged = false; zMulti = false; }
     zp.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (zp.size > 1) zMulti = true;
     zStart = { x: e.clientX, y: e.clientY };
   });
   svg.addEventListener('pointermove', e => {
@@ -296,8 +324,20 @@ const mid = () => { const a = [...zp.values()]; return [(a[0].x + a[1].x) / 2, (
     else if (e.pointerType === 'touch') window.scrollBy(0, prev.y - e.clientY);   /* senza zoom il dito scorre la pagina */
   });
   const up = e => {
+    const wasTap = e.type === 'pointerup' && e.pointerType === 'touch' && zp.size === 1 && !zMoved && !zMulti;
     zp.delete(e.pointerId);
     if (!zp.size) zMoved = false;
+    if (wasTap) {                        /* doppio tap: ingrandisce lì, oppure torna alla figura intera */
+      const now = performance.now();
+      if (lastTap && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+        lastTap = null; zDragged = true;   /* il secondo tocco non cambia la selezione */
+        lpCancel();
+        if (T[v].s > 1.001) { geo(v); T[v] = z0(); delete A[v]; schedule(); }
+        else zoomAt(v, e.clientX, e.clientY, 2.5);
+        return;
+      }
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
     if (zp.size === 1) { const [p] = zp.values(); zStart = { ...p }; }
     if (!zp.size && Object.keys(G).length && !animating) { clearTimeout(commitT); commitT = setTimeout(commit, 120); }
   };

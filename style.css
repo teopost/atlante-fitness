@@ -80,7 +80,10 @@ figcaption b{font:600 17px "Cormorant Garamond",serif;font-style:normal;color:va
 
 /* Tavola: la litografia originale e le aree dei muscoli sovrapposte */
 .pic{image-rendering:auto}
-.ex .pic,.foc .pic{filter:grayscale(1) sepia(.25) brightness(1.07)}
+/* versione seppiata già pronta al posto del filtro CSS: si scambiano le due immagini */
+.pic-s{visibility:hidden}
+.ex .pic-s,.foc .pic-s{visibility:visible}
+.ex .pic:not(.pic-s),.foc .pic:not(.pic-s){visibility:hidden}
 .m{fill:transparent;stroke:none;cursor:pointer}
 .m.hov{fill:rgba(255,244,214,.38);stroke:#1e0d08;stroke-width:3}
 .foc .m.sel{fill:#d8261a;fill-opacity:.9;mix-blend-mode:multiply;stroke:#5a120c;stroke-width:2}
