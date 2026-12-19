@@ -100,8 +100,12 @@ figcaption b{font:600 17px "Cormorant Garamond",serif;font-style:normal;color:va
 .nums text{font:italic 600 56px "EB Garamond",serif;fill:var(--ink);stroke:var(--paper);stroke-width:7;paint-order:stroke;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .key{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 22px;margin:10px 0 0;font-style:italic}
 .key span{display:inline-flex;align-items:center;gap:8px}
-.sw{display:inline-block;width:22px;height:12px;border:1px solid var(--edge)}
-.sw.p{background:#c0221a}.sw.s{background:#e0952e}.sw.st{background:#5c8fc4}
+/* Legenda: fregi tipografici nel colore del ruolo, come nei libri a stampa */
+.sw{display:inline-block;flex:none;font-style:normal;font-size:1.15em;line-height:1;width:1.1em;text-align:center}
+.sw::before{font-family:"EB Garamond","Times New Roman",serif}
+.sw.p{color:#b3261e}.sw.p::before{content:"\2767\FE0E"}
+.sw.s{color:#c9822a}.sw.s::before{content:"\2726\FE0E"}
+.sw.st{color:#3d6a96}.sw.st::before{content:"\25C6\FE0E"}
 .hint{margin:10px auto 0;max-width:60ch;text-align:center;color:var(--ink2);font-size:15px;font-style:italic}
 
 /* Pannello */
