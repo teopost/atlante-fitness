@@ -66,15 +66,21 @@ button:hover .n,button:hover .l{color:inherit}
 
 .figs{display:flex;justify-content:center;gap:2%;margin-top:6px}
 .figs figure{margin:0;flex:0 1 50%;text-align:center}
-.figs.one figure{flex-basis:78%}
-.zw{overflow:hidden}
-.figs.one svg{touch-action:none;overscroll-behavior:contain;transform-origin:0 0}
-.figs.one svg.zoomed{cursor:grab}
-.figs.one svg.zoomed:active{cursor:grabbing}
+.figs.one figure{flex-basis:100%}
+/* riquadro della figura (.zw) e contenuto zoomabile (.zc): litografia <img> + SVG trasparente */
+.zw{position:relative;overflow:hidden;margin:auto;aspect-ratio:var(--ar);width:min(100%,calc(88vh * var(--arn)));touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.zc{position:absolute;inset:0;transform-origin:0 0;isolation:isolate}
+/* vista singola: il riquadro prende tutta la larghezza, la tavola resta centrata e ingrandendola lo riempie */
+.figs.one .zw{aspect-ratio:auto;width:100%;height:88vh;display:flex;align-items:center;justify-content:center}
+.figs.one .zc{position:relative;inset:auto;flex:none;width:min(100%,calc(88vh * var(--arn)));aspect-ratio:var(--ar)}
+.zc .pic{position:absolute;display:block;pointer-events:none;-webkit-user-drag:none}
+.zc svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.figs.one .zw{touch-action:none;overscroll-behavior:contain}
+.figs.one .zw.zoomed{cursor:grab}
+.figs.one .zw.zoomed:active{cursor:grabbing}
 #zoomreset{font-style:italic}
 .views{display:flex;flex-wrap:wrap;gap:0 14px;font-style:italic}
 .views button[aria-pressed=true]{color:var(--sel);font-weight:600}
-.figs svg{width:100%;height:auto;max-height:88vh;display:block;margin:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 figcaption{font-style:italic;color:var(--ink2);font-size:15px;margin-top:2px}
 figcaption b{font:600 17px "Cormorant Garamond",serif;font-style:normal;color:var(--ink)}
 

@@ -45,12 +45,17 @@ function plate(v) {
   const fig = v === 'front' ? 1 : 2;
   /* stesso riquadro per le due tavole, così figure e didascalie restano allineate */
   const VW = Math.max(PLATES.front.w, PLATES.back.w), VH = Math.max(PLATES.front.h, PLATES.back.h);
-  return `<div class="zw"><svg viewBox="0 0 ${VW} ${VH}" role="img" aria-label="Figura ${fig}: ${F.title}">
-    <g transform="translate(${(VW - F.w) / 2},${VH - F.h})">
-    <image class="pic" href="${F.img}" width="${F.w}" height="${F.h}"/>
-    <image class="pic pic-s" href="${F.img.replace('.webp', '-seppia.webp')}" width="${F.w}" height="${F.h}"/>
+  const ox = (VW - F.w) / 2, oy = VH - F.h;
+  const pct = (n, d) => (n / d * 100).toFixed(4) + '%';
+  const pos = `left:${pct(ox, VW)};top:${pct(oy, VH)};width:${pct(F.w, VW)};height:${pct(F.h, VH)}`;
+  /* litografia come <img> (texture della GPU), muscoli e numeri in un SVG trasparente sopra, stesse proporzioni */
+  return `<div class="zw" style="--ar:${VW}/${VH};--arn:${(VW / VH).toFixed(5)}"><div class="zc">
+    <img class="pic" src="${F.img}" alt="" draggable="false" decoding="async" style="${pos}">
+    <img class="pic pic-s" src="${F.img.replace('.webp', '-seppia.webp')}" alt="" draggable="false" decoding="async" style="${pos}">
+    <svg viewBox="0 0 ${VW} ${VH}" role="img" aria-label="Figura ${fig}: ${F.title}">
+    <g transform="translate(${ox},${oy})">
     ${shapes.map(([id, p]) => `<path class="m" data-m="${id}" d="${smooth(p)}"/>`).join('')}
-    <g class="nums">${nums}</g></g></svg></div>
+    <g class="nums">${nums}</g></g></svg></div></div>
     <figcaption><b>Fig. ${fig}.</b> ${F.title}</figcaption>`;
 }
 $('fig-front').innerHTML = plate('front');
@@ -155,106 +160,94 @@ function clearAll() { state.ex = null; state.sel = []; update(); }
 const narrow = () => innerWidth <= 900;
 
 /* ---------- Zoom nelle viste singole (rotella, pinch, trascinamento) ----------
-   Durante il gesto la figura si muove con una trasformazione CSS (composta dalla GPU, fluida);
-   a gesto finito la vista si fissa nel viewBox e la figura torna nitida. */
-const ZVW = Math.max(PLATES.front.w, PLATES.back.w), ZVH = Math.max(PLATES.front.h, PLATES.back.h);
-const z0 = () => ({ s: 1, x: 0, y: 0 });
-const C = { front: z0(), back: z0() };   /* vista fissata nel viewBox */
-const L = { front: z0(), back: z0() };   /* vista mostrata durante il gesto */
+   Litografia (<img>) e strato SVG dei muscoli stanno insieme in .zc, a grandezza intera e mai ritagliati:
+   lo zoom è solo una trasformazione CSS di .zc dentro il riquadro .zw. Così trascinando non compaiono
+   parti vuote. Durante il gesto .zc è un livello della GPU; a gesto finito il livello si scioglie
+   e il browser ridisegna nitido. Posizione in frazioni del riquadro: regge anche ai ridimensionamenti. */
+const z0 = () => ({ s: 1, x: 0, y: 0 });  /* s = scala; x, y = spostamento in frazioni della tavola (.zc) */
+const L = { front: z0(), back: z0() };   /* vista mostrata */
 const T = { front: z0(), back: z0() };   /* vista d'arrivo: la rotella anima L verso T */
-const A = {};                            /* punto d'ancoraggio (pagina) dell'animazione della rotella */
-const G = {};                            /* geometria misurata all'inizio del gesto (coordinate di pagina) */
-let raf = 0, commitT = 0;
-const svgOf = v => $('fig-' + v).querySelector('svg');
+const A = {};                            /* punto d'ancoraggio dell'animazione (frazioni della tavola) */
+const G = {};                            /* viste con un gesto in corso (livello GPU attivo) */
+let raf = 0, commitT = 0, animating = false;
+const boxOf = v => $('fig-' + v).querySelector('.zw');
+const contOf = v => $('fig-' + v).querySelector('.zc');
 const single = () => $('figs').classList.contains('one');
-function clampZ(z) {
+/* misure senza trasformazione: riquadro .zw (W×H) e tavola .zc (cw×ch) con il suo scostamento dentro il riquadro */
+function dims(v) {
+  const b = boxOf(v), c = contOf(v);
+  return { W: b.clientWidth, H: b.clientHeight, cw: c.offsetWidth, ch: c.offsetHeight, ol: c.offsetLeft, ot: c.offsetTop };
+}
+/* la tavola ingrandita copre il riquadro senza lasciare vuoti; se è più piccola del riquadro resta centrata */
+function clampAxis(x, s, size, view, off) {
+  const w = s * size;
+  if (w <= view) return ((view - w) / 2 - off) / size;
+  return Math.min(-off / size, Math.max((view - off) / size - s, x));
+}
+function clampZ(v, z) {
+  const d = dims(v);
   z.s = Math.min(8, Math.max(1, z.s));
-  const w = ZVW / z.s, h = ZVH / z.s;
-  z.x = Math.min(ZVW - w, Math.max(0, z.x));
-  z.y = Math.min(ZVH - h, Math.max(0, z.y));
+  z.x = clampAxis(z.x, z.s, d.cw, d.W, d.ol);
+  z.y = clampAxis(z.y, z.s, d.ch, d.H, d.ot);
 }
-function geo(v) {
-  if (G[v]) return G[v];
-  const svg = svgOf(v), r = svg.getBoundingClientRect(), m = svg.getScreenCTM(), c = C[v];
-  svg.style.willChange = 'transform';
-  return G[v] = { l: r.left + scrollX, t: r.top + scrollY, ex: m.e + scrollX + m.a * c.x, ey: m.f + scrollY + m.d * c.y, k: m.a };
+/* punto dello schermo in unità della tavola non trasformata */
+const frac = (v, cx, cy) => { const r = boxOf(v).getBoundingClientRect(), d = dims(v); return [(cx - r.left - d.ol) / d.cw, (cy - r.top - d.ot) / d.ch]; };
+function live(v) { if (!G[v]) { G[v] = true; contOf(v).style.willChange = 'transform'; } }
+function paint(v) {
+  const l = L[v], c = contOf(v);
+  c.style.transform = l.s > 1.0001 || Math.abs(l.x) > 1e-4 || Math.abs(l.y) > 1e-4 ? `translate(${(l.x * 100).toFixed(3)}%,${(l.y * 100).toFixed(3)}%) scale(${l.s.toFixed(4)})` : '';
+  boxOf(v).classList.toggle('zoomed', T[v].s > 1.001);
 }
-function step(v) {                      /* avvicina L a T; vero se c'è ancora strada da fare */
-  const l = L[v], t = T[v], g = G[v];
-  if (Math.abs(Math.log(t.s / l.s)) < 0.002 && Math.abs(t.x - l.x) < 0.5 && Math.abs(t.y - l.y) < 0.5) { L[v] = { ...t }; return false; }
-  const a = A[v];
+function step(v) {                       /* avvicina L a T; vero se c'è ancora strada da fare */
+  const l = L[v], t = T[v];
+  if (Math.abs(Math.log(t.s / l.s)) < 0.002 && Math.abs(t.x - l.x) < 2e-4 && Math.abs(t.y - l.y) < 2e-4) { L[v] = { ...t }; return false; }
   l.s *= Math.pow(t.s / l.s, 0.3);
+  const a = A[v];
   if (a) {                               /* il punto sotto il cursore resta fermo anche durante l'animazione */
-    const kt = g.k * t.s / C[v].s, kl = g.k * l.s / C[v].s;
-    l.x = t.x + (a.x - g.ex) / kt - (a.x - g.ex) / kl;
-    l.y = t.y + (a.y - g.ey) / kt - (a.y - g.ey) / kl;
+    l.x = a.x - (a.x - t.x) / t.s * l.s;
+    l.y = a.y - (a.y - t.y) / t.s * l.s;
   } else { l.x += (t.x - l.x) * 0.3; l.y += (t.y - l.y) * 0.3; }
   return true;
 }
-let animating = false;
 function draw() {
   raf = 0; animating = false;
-  ['front', 'back'].forEach(v => {
-    const g = G[v]; if (!g) return;
-    if (step(v)) animating = true;
-    const c = C[v], l = L[v], k = l.s / c.s;
-    const tx = (1 - k) * (g.ex - g.l) + k * g.k * (c.x - l.x);
-    const ty = (1 - k) * (g.ey - g.t) + k * g.k * (c.y - l.y);
-    const svg = svgOf(v);
-    svg.style.transform = `translate(${tx.toFixed(2)}px,${ty.toFixed(2)}px) scale(${k.toFixed(4)})`;
-    svg.classList.toggle('zoomed', l.s > 1.001);
-  });
+  ['front', 'back'].forEach(v => { if (!G[v]) return; if (step(v)) animating = true; paint(v); });
   $('zoomreset').hidden = !(T.front.s > 1.001 || T.back.s > 1.001);
   if (animating) raf = requestAnimationFrame(draw);
   else { clearTimeout(commitT); commitT = setTimeout(commit, zp.size ? 400 : 250); }
 }
-function schedule() {
+function schedule() { clearTimeout(commitT); if (!raf) raf = requestAnimationFrame(draw); }
+function commit() {                      /* fine gesto: si scioglie il livello GPU e il browser ridisegna nitido */
   clearTimeout(commitT);
-  if (!raf) raf = requestAnimationFrame(draw);
-}
-function commit() {
-  clearTimeout(commitT);
-  if (zp.size || animating) { commitT = setTimeout(commit, 250); return; }   /* non fissare a metà di un gesto */
-  if (raf) { cancelAnimationFrame(raf); raf = 0; }
-  ['front', 'back'].forEach(v => {
-    if (!G[v]) return;
-    const svg = svgOf(v), l = L[v] = { ...T[v] };
-    svg.setAttribute('viewBox', `${l.x.toFixed(1)} ${l.y.toFixed(1)} ${(ZVW / l.s).toFixed(1)} ${(ZVH / l.s).toFixed(1)}`);
-    svg.style.transform = ''; svg.style.willChange = '';
-    svg.classList.toggle('zoomed', l.s > 1.001);
-    C[v] = { ...l }; delete G[v];
-  });
-  $('zoomreset').hidden = !(T.front.s > 1.001 || T.back.s > 1.001);
+  if (zp.size || animating) { commitT = setTimeout(commit, 250); return; }
+  Object.keys(G).forEach(v => { contOf(v).style.willChange = ''; delete G[v]; });
 }
 function resetZoom() {
-  clearTimeout(commitT); if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  clearTimeout(commitT); if (raf) { cancelAnimationFrame(raf); raf = 0; } animating = false;
   ['front', 'back'].forEach(v => {
-    C[v] = z0(); L[v] = z0(); T[v] = z0(); delete G[v]; delete A[v];
-    const svg = svgOf(v);
-    svg.setAttribute('viewBox', `0 0 ${ZVW} ${ZVH}`);
-    svg.style.transform = ''; svg.style.willChange = '';
-    svg.classList.remove('zoomed');
+    L[v] = z0(); T[v] = z0(); delete A[v]; delete G[v];
+    contOf(v).style.willChange = ''; paint(v);
   });
   $('zoomreset').hidden = true;
 }
 function zoomAt(v, cx, cy, f, now) {     /* il punto sotto il cursore (o tra le dita) resta fermo */
-  const g = geo(v), t = T[v], c = C[v];
-  const px = cx + scrollX, py = cy + scrollY;
-  let kc = g.k * t.s / c.s;
-  const ux = t.x + (px - g.ex) / kc, uy = t.y + (py - g.ey) / kc;
+  live(v);
+  const t = T[v], [px, py] = frac(v, cx, cy);
+  const ux = (px - t.x) / t.s, uy = (py - t.y) / t.s;
   t.s = Math.min(8, Math.max(1, t.s * f));
-  kc = g.k * t.s / c.s;
-  t.x = ux - (px - g.ex) / kc; t.y = uy - (py - g.ey) / kc;
-  clampZ(t);
+  t.x = px - ux * t.s; t.y = py - uy * t.s;
+  clampZ(v, t);
   if (now) { L[v] = { ...t }; delete A[v]; } else A[v] = { x: px, y: py };
   schedule();
 }
 function panBy(v, dx, dy) {              /* il trascinamento segue il dito senza ritardo */
-  const g = geo(v), t = T[v], kc = g.k * t.s / C[v].s;
-  t.x -= dx / kc; t.y -= dy / kc;
-  clampZ(t); L[v] = { ...t }; delete A[v];
+  live(v);
+  const t = T[v], d = dims(v);
+  t.x += dx / d.cw; t.y += dy / d.ch;
+  clampZ(v, t); L[v] = { ...t }; delete A[v];
   schedule();
 }
+function zoomTo1(v) { live(v); T[v] = z0(); delete A[v]; schedule(); }
 /* Trackpad o rotella? Su Mac (Chrome, Safari, Firefox) lo scorrimento del trackpad ha wheelDeltaY = -3 × deltaY,
    la rotella del mouse no (scatti da 120, oppure righe). Il verdetto "trackpad" vale per tutta la raffica di eventi. */
 let tpUntil = 0;
@@ -268,8 +261,8 @@ const zp = new Map();                    /* puntatori attivi sulla figura */
 let zStart = null, zMoved = false, zDragged = false, zMulti = false, lastTap = null;
 const mid = () => { const a = [...zp.values()]; return [(a[0].x + a[1].x) / 2, (a[0].y + a[1].y) / 2, Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y)]; };
 ['front', 'back'].forEach(v => {
-  const svg = svgOf(v);
-  svg.addEventListener('wheel', e => {
+  const box = boxOf(v);
+  box.addEventListener('wheel', e => {
     if (!single()) return;
     const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
     if (e.ctrlKey) {                     /* pinch del trackpad (Chrome, Firefox, Edge): segue le dita, mai zoom della pagina */
@@ -285,23 +278,23 @@ const mid = () => { const a = [...zp.values()]; return [(a[0].x + a[1].x) / 2, (
   /* pinch del trackpad in Safari su Mac: eventi gesture con scala cumulativa.
      Su iPhone/iPad le dita sono già gestite come puntatori, quindi qui si blocca solo lo zoom della pagina. */
   let gScale = 1;
-  svg.addEventListener('gesturestart', e => { if (!single()) return; e.preventDefault(); gScale = 1; });
-  svg.addEventListener('gesturechange', e => {
+  box.addEventListener('gesturestart', e => { if (!single()) return; e.preventDefault(); gScale = 1; });
+  box.addEventListener('gesturechange', e => {
     if (!single()) return;
     e.preventDefault();
     if (zp.size) return;
     zoomAt(v, e.clientX, e.clientY, e.scale / gScale, true);
     gScale = e.scale;
   });
-  svg.addEventListener('gestureend', e => { if (single()) e.preventDefault(); });
-  svg.addEventListener('pointerdown', e => {
+  box.addEventListener('gestureend', e => { if (single()) e.preventDefault(); });
+  box.addEventListener('pointerdown', e => {
     if (!single() || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (!zp.size) { zMoved = false; zDragged = false; zMulti = false; }
     zp.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (zp.size > 1) zMulti = true;
     zStart = { x: e.clientX, y: e.clientY };
   });
-  svg.addEventListener('pointermove', e => {
+  box.addEventListener('pointermove', e => {
     const prev = zp.get(e.pointerId); if (!prev) return;
     if (zp.size >= 2) {
       const [mx, my, d] = mid();
@@ -317,7 +310,7 @@ const mid = () => { const a = [...zp.values()]; return [(a[0].x + a[1].x) / 2, (
     if (!zMoved && Math.hypot(e.clientX - zStart.x, e.clientY - zStart.y) > 6) {
       zMoved = zDragged = true;
       setHover(null); tip.hidden = true;
-      if (T[v].s > 1.001 || e.pointerType === 'touch') svg.setPointerCapture(e.pointerId);
+      if (T[v].s > 1.001 || e.pointerType === 'touch') box.setPointerCapture(e.pointerId);
     }
     if (!zMoved) return;
     if (T[v].s > 1.001) panBy(v, e.clientX - prev.x, e.clientY - prev.y);
@@ -332,7 +325,7 @@ const mid = () => { const a = [...zp.values()]; return [(a[0].x + a[1].x) / 2, (
       if (lastTap && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
         lastTap = null; zDragged = true;   /* il secondo tocco non cambia la selezione */
         lpCancel();
-        if (T[v].s > 1.001) { geo(v); T[v] = z0(); delete A[v]; schedule(); }
+        if (T[v].s > 1.001) zoomTo1(v);
         else zoomAt(v, e.clientX, e.clientY, 2.5);
         return;
       }
@@ -341,8 +334,8 @@ const mid = () => { const a = [...zp.values()]; return [(a[0].x + a[1].x) / 2, (
     if (zp.size === 1) { const [p] = zp.values(); zStart = { ...p }; }
     if (!zp.size && Object.keys(G).length && !animating) { clearTimeout(commitT); commitT = setTimeout(commit, 120); }
   };
-  svg.addEventListener('pointerup', up);
-  svg.addEventListener('pointercancel', up);
+  box.addEventListener('pointerup', up);
+  box.addEventListener('pointercancel', up);
 });
 /* dopo un trascinamento o un pinch il rilascio non seleziona il muscolo */
 $('figs').addEventListener('click', e => { if (zDragged) { zDragged = false; e.stopImmediatePropagation(); } }, true);
