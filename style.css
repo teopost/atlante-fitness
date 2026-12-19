@@ -100,8 +100,12 @@ figcaption b{font:600 17px "Cormorant Garamond",serif;font-style:normal;color:va
 .nums text{font:italic 600 56px "EB Garamond",serif;fill:var(--ink);stroke:var(--paper);stroke-width:7;paint-order:stroke;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .key{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 22px;margin:10px 0 0;font-style:italic}
 .key span{display:inline-flex;align-items:center;gap:8px}
-.sw{display:inline-block;width:22px;height:12px;border:1px solid var(--edge)}
-.sw.p{background:#c0221a}.sw.s{background:#e0952e}.sw.st{background:#5c8fc4}
+/* Legenda: medaglione ovale a doppio filetto d'inchiostro, riempito a tratteggio da incisione nel colore del ruolo */
+.sw{display:inline-block;flex:none;width:26px;height:15px;margin:0 3px;border-radius:50%;border:1px solid var(--ink);
+  box-shadow:0 0 0 1.5px var(--paper),0 0 0 2.5px var(--ink);background-color:var(--paper)}
+.sw.p{background-image:repeating-linear-gradient(-45deg,#b3261e 0 1.3px,transparent 1.3px 3.2px)}
+.sw.s{background-image:repeating-linear-gradient(0deg,#c9822a 0 1.3px,transparent 1.3px 3.2px)}
+.sw.st{background-image:radial-gradient(circle,#3d6a96 0 1px,transparent 1.3px);background-size:3.4px 3.4px;background-position:center}
 .hint{margin:10px auto 0;max-width:60ch;text-align:center;color:var(--ink2);font-size:15px;font-style:italic}
 
 /* Pannello */
