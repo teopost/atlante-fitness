@@ -1,5 +1,5 @@
 :root{
-  color-scheme:light dark;
+  color-scheme:light;
   --bg:light-dark(#ece1c8,#1c1711);
   --paper:light-dark(#f3ead6,#241e17);
   --ink:light-dark(#2a2017,#eadfc8);
@@ -18,8 +18,6 @@
   --fib2:light-dark(rgba(70,8,4,.30),rgba(0,0,0,.4));
   --edge:light-dark(#4a1711,#120605);
 }
-:root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{height:100%}
 body{
@@ -58,17 +56,15 @@ button:hover{background:var(--faint)}
 #clear{font-style:italic;margin-left:auto}
 
 /* Griglia principale */
-.grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-areas:"plate bar" "plate panel";grid-template-rows:auto 1fr;column-gap:clamp(16px,3vw,36px);margin-top:16px;align-items:start}
-@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"bar" "plate" "panel";grid-template-rows:auto}}
+.grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-areas:"plate bar" "plate panel";grid-template-rows:auto 1fr;column-gap:clamp(16px,3vw,36px);margin-top:16px;align-items:start;border-top:1px solid var(--rule)}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"bar" "plate" "panel";grid-template-rows:auto;border-top:0}.plate{border-top:1px solid var(--rule)}}
 
-.plate{grid-area:plate;border-top:1px solid var(--rule);padding:10px 0}
-.bar{grid-area:bar;border-top:1px solid var(--rule);padding:8px 0;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between}
-.chk{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;font-style:italic}
-.chk input{width:18px;height:18px;accent-color:var(--sel)}
+.plate{grid-area:plate;padding:10px 0}
+.bar{grid-area:bar;padding:8px 0;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between}
 
 .figs{display:flex;justify-content:center;gap:2%;margin-top:6px}
 .figs figure{margin:0;flex:0 1 50%;text-align:center}
-.figs svg{width:100%;height:auto;max-height:88vh;display:block;margin:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.figs svg{width:100%;height:auto;max-height:88vh;display:block;margin:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 figcaption{font-style:italic;color:var(--ink2);font-size:15px;margin-top:2px}
 figcaption b{font:600 17px "Cormorant Garamond",serif;font-style:normal;color:var(--ink)}
 
@@ -82,7 +78,7 @@ figcaption b{font:600 17px "Cormorant Garamond",serif;font-style:normal;color:va
 .ex .m.r-s{fill:#f2a032;fill-opacity:.9;mix-blend-mode:multiply;stroke:#7a4a10;stroke-width:2}
 .ex .m.r-st{fill:#5c8fc4;fill-opacity:.85;mix-blend-mode:multiply;stroke:#21405e;stroke-width:2}
 .ex .m.hov,.foc .m.hov{stroke:#1e0d08;stroke-width:3}
-.nums text{font:italic 600 30px "EB Garamond",serif;fill:var(--ink);stroke:var(--paper);stroke-width:7;paint-order:stroke;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.nums text{font:italic 600 56px "EB Garamond",serif;fill:var(--ink);stroke:var(--paper);stroke-width:7;paint-order:stroke;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .key{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 22px;margin:10px 0 0;font-style:italic}
 .key span{display:inline-flex;align-items:center;gap:8px}
 .sw{display:inline-block;width:22px;height:12px;border:1px solid var(--edge)}
@@ -90,8 +86,8 @@ figcaption b{font:600 17px "Cormorant Garamond",serif;font-style:normal;color:va
 .hint{margin:10px auto 0;max-width:60ch;text-align:center;color:var(--ink2);font-size:15px;font-style:italic}
 
 /* Pannello */
-.panel{grid-area:panel;border-top:1px solid var(--faint);padding-top:14px;position:sticky;top:12px}
-@media(max-width:900px){.panel{position:static;border-top:1px solid var(--rule);margin-top:16px}.bar{border-top:0}}
+.panel{grid-area:panel;border-top:1px solid var(--faint);padding-top:14px}
+@media(max-width:900px){.panel{position:static;border-top:1px solid var(--rule);margin-top:16px}}
 .panel .lbl{margin:0;font-style:italic;color:var(--ink2);font-size:15px}
 .panel h3{font:600 clamp(28px,3.4vw,40px)/1.05 "Cormorant Garamond",serif;margin:.1em 0 .1em}
 .panel .la{margin:0 0 .8em;font-style:italic;font-size:19px;color:var(--ink2)}

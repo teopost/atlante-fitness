@@ -9,7 +9,7 @@ const E = {};
 EXERCISES.forEach(e => { E[e.id] = e; });
 const ROLES = [['p', 'Principali'], ['s', 'Secondari'], ['st', 'Stabilizzatori']];
 
-let state = { sel: [], ex: null, multi: false, focus: null };
+let state = { sel: [], ex: null, focus: null };
 
 /* ---------- Disegno delle tavole ---------- */
 const pts = p => { const P = []; for (let i = 0; i < p.length; i += 2) P.push([p[i], p[i + 1]]); return P; };
@@ -79,8 +79,8 @@ function muscleBody(id) {
   const m = M[id], r = rolesOf(id);
   return `<p>${esc(m.desc)}</p>
     <dl class="dl"><dt>Funzione principale</dt><dd>${esc(m.fn)}</dd><dt>Distretto</dt><dd>${REGIONI.find(x => x[0] === m.r)[1]}</dd></dl>
-    <h4>${sw('p')}Esercizi principali <small class="none">(muscolo target)</small></h4>${list(r.p, chipE, 'p')}
-    <h4>${sw('s')}Esercizi secondari <small class="none">(collabora in modo significativo)</small></h4>${list(r.s, chipE, 's')}
+    <h4>${sw('p')}Esercizi principali</h4>${list(r.p, chipE, 'p')}
+    <h4>${sw('s')}Esercizi secondari</h4>${list(r.s, chipE, 's')}
     <h4>${sw('st')}Stabilizzatore <small class="none">(fissa e controlla il movimento)</small></h4>${list(r.st, chipE, 'st')}`;
 }
 function panel() {
@@ -107,7 +107,9 @@ function panel() {
   } else {
     P.innerHTML = `<div class="empty"><p class="lbl">Nessuna selezione</p>
       <p class="key" style="justify-content:flex-start"><span>${sw('p')}Principali</span><span>${sw('s')}Secondari</span><span>${sw('st')}Stabilizzatori</span></p>
-      <h4>Per iniziare</h4><div class="chips">${['panca-piana', 'lat-machine', 'hip-thrust-macchina', 'face-pull-cavo'].map(id => chipE(id)).join('')}</div></div>`;
+      <p>Passa il mouse su un muscolo delle tavole per leggerne il nome; <b>clicca sulla figura</b> (o tocca, da telefono) per vedere qui la sua funzione e gli esercizi che lo allenano.</p>
+      <p>Scegli poi un esercizio, da qui o dall’indice in fondo alla pagina, per colorare sulle figure i muscoli che lavora: principali, secondari e stabilizzatori.</p>
+      <p>Tieni premuto <kbd>Shift</kbd> mentre clicchi (da telefono, tieni il dito premuto su un muscolo) per selezionare più muscoli insieme e trovare gli esercizi che li coinvolgono tutti.</p></div>`;
   }
 }
 
@@ -116,7 +118,6 @@ function update() {
   const figs = $('figs');
   figs.classList.toggle('ex', !!state.ex);
   figs.classList.toggle('foc', !state.ex && state.sel.length > 0);
-  $('multi').checked = state.multi;
   document.querySelectorAll('.figs .m').forEach(p => p.classList.remove('sel', 'r-p', 'r-s', 'r-st'));
   if (state.ex) {
     const e = E[state.ex];
@@ -177,13 +178,29 @@ figsEl.addEventListener('pointerout', e => {
   const off = () => { setHover(null); tip.hidden = true; };
   if (e.pointerType === 'touch') tipTimer = setTimeout(off, 1600); else off();
 });
+/* Pressione prolungata (touch): aggiunge o toglie il muscolo dalla selezione, come Shift+click */
+let lp = null, lpDone = false;
+const lpCancel = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
+figsEl.addEventListener('pointerdown', e => {
+  lpCancel(); lpDone = false;
+  if (e.pointerType !== 'touch') return;
+  const p = e.target.closest('.m'); if (!p) return;
+  lp = { x: e.clientX, y: e.clientY, t: setTimeout(() => {
+    lp = null; lpDone = true;
+    navigator.vibrate?.(30);
+    selectMuscle(p.dataset.m, true);
+  }, 500) };
+});
+figsEl.addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) lpCancel(); });
+['pointerup', 'pointercancel'].forEach(t => figsEl.addEventListener(t, lpCancel));
+figsEl.addEventListener('contextmenu', e => { if (e.target.closest('.m')) e.preventDefault(); });
 figsEl.addEventListener('click', e => {
   const p = e.target.closest('.m'); if (!p) return;
-  selectMuscle(p.dataset.m, state.multi || e.ctrlKey || e.metaKey || e.shiftKey);
+  if (lpDone) { lpDone = false; return; }
+  selectMuscle(p.dataset.m, e.ctrlKey || e.metaKey || e.shiftKey);
 });
 
 /* ---------- Controlli ---------- */
-$('multi').addEventListener('change', e => { state.multi = e.target.checked; });
 $('clear').addEventListener('click', clearAll);
 document.addEventListener('click', e => {
   const rm = e.target.closest('button[data-rm]');
@@ -191,7 +208,7 @@ document.addEventListener('click', e => {
   const bm = e.target.closest('button[data-m]');
   if (bm) {
     const fromIdx = !!bm.closest('.idx');
-    selectMuscle(bm.dataset.m, fromIdx && (state.multi || e.ctrlKey || e.metaKey || e.shiftKey));
+    selectMuscle(bm.dataset.m, fromIdx && (e.ctrlKey || e.metaKey || e.shiftKey));
     if (!fromIdx && narrow()) $('figs').scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
   }
