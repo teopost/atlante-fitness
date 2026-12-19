@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlante anatomico del fitness</title>
+<meta name="claude:search" content="Atlante anatomico interattivo che mostra quali muscoli lavorano in ciascun esercizio di palestra. Si passa il mouse o si tocca un muscolo sulle tavole anteriore e posteriore del corpo per leggerne nome italiano e latino, funzione ed esercizi; scegliendo un esercizio si colorano i muscoli principali, secondari e stabilizzatori. Le figure sono le litografie anatomiche a colori di Julien Bouglé del 1899, con i muscoli resi selezionabili, su una pagina color avorio con caratteri Garamond.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="sheet">
+  <header class="hd">
+    <p class="tav"><span id="tavola">Tavole I–II</span> · <span id="sezione">Facies anterior et posterior</span></p>
+    <h1>Atlante anatomico del fitness</h1>
+    <p class="sub">Anatomia del movimento e degli esercizi muscolari</p>
+    <svg class="orn" viewBox="0 0 240 16" aria-hidden="true"><path d="M0,8 H96 M144,8 H240"/><path d="M104,8 L120,2 L136,8 L120,14 Z"/><circle cx="120" cy="8" r="2.4"/><circle cx="100" cy="8" r="1.4"/><circle cx="140" cy="8" r="1.4"/></svg>
+  </header>
+
+  <main class="grid">
+    <div class="bar">
+      <label class="chk"><input type="checkbox" id="multi"> Selezione multipla</label>
+      <button id="clear" type="button">Cancella selezione</button>
+    </div>
+    <section class="plate" aria-label="Tavola anatomica">
+      <div class="figs" id="figs">
+        <figure id="fig-front"></figure>
+        <figure id="fig-back"></figure>
+      </div>
+      <p class="key" id="key" hidden>
+        <span><i class="sw p"></i>Principali</span>
+        <span><i class="sw s"></i>Secondari</span>
+        <span><i class="sw st"></i>Stabilizzatori</span>
+      </p>
+    </section>
+
+    <aside class="panel" id="panel" aria-live="polite"></aside>
+  </main>
+
+  <section class="idx">
+    <div>
+      <h2>Index exercitationum</h2>
+      <p class="sub2">Esercizi in archivio, ordinati per distretto</p>
+      <div id="idx-e"></div>
+    </div>
+  </section>
+
+  <footer class="ft">
+    <p>Ruoli muscolari indicativi. Tavole di Julien Bouglé, <i>Le corps humain en grandeur naturelle</i>, 1899 (pubblico dominio).</p>
+  </footer>
+</div>
+
+<div id="tip" role="tooltip" hidden><b id="tip-it"></b><i id="tip-la"></i></div>
+
+<script src="data.js"></script>
+<script src="anatomy.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
