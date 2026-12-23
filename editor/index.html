@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor dei contorni dei muscoli</title>
+<!-- Strumento per ridisegnare le aree dei muscoli di anatomy.js. Non fa parte dell'atlante:
+     lavora nel browser, salva il lavoro in corso nel localStorage ed esporta un anatomy.js completo.
+     Pagina a parte (editor/): le serie di tavole (SETS) sono cartelle dell'atlante, con percorsi relativi a questa;
+     quelle che non si trovano (per esempio l'anteprima di Laskowski fuori dal server di casa) non compaiono. -->
+<style>
+:root{--ink:#2a2017;--ink2:#5d4c3b;--paper:#f3ead6;--rule:#8a7357;--sel:#c0221a;--hov:#dc5f4c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{display:grid;grid-template-columns:290px minmax(0,1fr);height:100vh;color:var(--ink);background:var(--paper);
+  font:15px/1.4 "EB Garamond",Garamond,"Times New Roman",serif}
+aside{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--rule)}
+h1{font:600 19px/1.2 "Cormorant Garamond",Garamond,serif;margin:10px 12px 4px}
+.tools{display:flex;flex-wrap:wrap;gap:0 10px;padding:4px 8px 8px;border-bottom:1px solid var(--rule)}
+.tools .sep{flex-basis:100%;height:0}
+select{font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--rule);padding:2px 0;margin:2px 4px 4px;flex-basis:100%}
+button{font:inherit;color:inherit;background:none;border:0;padding:4px;cursor:pointer;font-style:italic}
+button:hover:not(:disabled){color:var(--hov)}
+button[aria-pressed=true]{color:var(--sel);font-weight:600}
+button:disabled{opacity:.35;cursor:default}
+#list{flex:1;overflow:auto;padding:4px 4px 8px}
+#list button{display:flex;gap:8px;width:100%;text-align:left;font-style:normal;padding:3px 4px}
+#list .n{min-width:1.7em;text-align:right;color:var(--ink2);font-style:italic}
+#list .c{margin-left:auto;color:var(--ink2);font-size:13px}
+#list .on{color:var(--sel);font-weight:600}
+#list .zero .c{color:var(--sel)}
+.help{padding:8px 12px;border-top:1px solid var(--rule);font-size:13px;color:var(--ink2)}
+.help p{margin:0 0 4px}
+kbd{font:inherit;border:1px solid var(--rule);padding:0 3px;font-size:12px}
+main{position:relative;min-width:0;overflow:hidden}
+svg{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+svg.drawing{cursor:crosshair}
+.area{fill:rgba(40,90,200,.14);stroke:rgba(40,90,200,.75);stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
+.area.ghost{fill:rgba(40,90,200,.06);stroke-dasharray:4 4;pointer-events:none}
+.area.mus{fill:rgba(220,40,30,.16);stroke:rgba(192,34,26,.8)}
+.area.cur{fill:rgba(220,40,30,.28);stroke:var(--sel);stroke-width:2.2}
+.vtx{fill:#fff;stroke:var(--sel);stroke-width:2;vector-effect:non-scaling-stroke;cursor:move}
+.vtx.on{fill:var(--sel)}
+.mid{fill:var(--sel);fill-opacity:.45;cursor:copy}
+.draft{fill:rgba(0,140,70,.12);stroke:#00804a;stroke-width:2;stroke-dasharray:6 4;vector-effect:non-scaling-stroke;pointer-events:none}
+.dv{fill:#fff;stroke:#00804a;stroke-width:2;vector-effect:non-scaling-stroke}
+.num{font:italic 600 56px "EB Garamond",serif;fill:var(--ink);stroke:var(--paper);stroke-width:7;paint-order:stroke;
+  text-anchor:middle;dominant-baseline:central;pointer-events:none}
+#status{position:absolute;left:10px;bottom:8px;max-width:calc(100% - 20px);padding:3px 10px;background:rgba(243,234,214,.92);
+  border:1px solid var(--rule);font-size:14px;pointer-events:none}
+#out{position:absolute;inset:40px;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--paper);border:1px solid var(--rule);
+  box-shadow:0 4px 20px rgba(0,0,0,.25)}
+#out textarea{flex:1;font:12px/1.35 ui-monospace,Menlo,monospace;color:var(--ink);background:#fbf6ea;border:1px solid var(--rule);padding:8px}
+#out div{display:flex;gap:12px;align-items:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<aside>
+  <h1>Contorni dei muscoli</h1>
+  <div class="tools">
+    <select id="set" aria-label="Serie di tavole"></select>
+    <button type="button" data-plate="front" aria-pressed="true">Fronte</button>
+    <button type="button" data-plate="back" aria-pressed="false">Retro</button>
+    <button type="button" id="nums" aria-pressed="true">Numeri</button>
+    <span class="sep"></span>
+    <button type="button" id="new">Nuova area</button>
+    <button type="button" id="del">Elimina area</button>
+    <button type="button" id="mir" aria-pressed="false" title="L'area vale anche, specchiata, sul lato opposto della figura">Specchia</button>
+    <button type="button" id="undo">Annulla</button>
+    <span class="sep"></span>
+    <button type="button" id="export">Esporta anatomy.js</button>
+    <button type="button" id="reset">Ricomincia da anatomy.js</button>
+  </div>
+  <div id="list"></div>
+  <div class="help">
+    <p><b>Rotella</b>: zoom · <b>trascina il vuoto</b>: sposta la tavola.</p>
+    <p>Clic su un'area o su un muscolo dell'elenco per sceglierlo.</p>
+    <p><b>Trascina un punto</b> per spostarlo; trascina un <b>pallino tra due punti</b> per aggiungerne uno.</p>
+    <p><kbd>⌥ Alt</kbd>+clic su un punto, oppure punto scelto + <kbd>⌫</kbd>: lo elimina.</p>
+    <p><b>Nuova area</b>: clic per ogni punto, chiudi con <kbd>Invio</kbd> o cliccando il primo punto; <kbd>Esc</kbd> annulla.</p>
+    <p><kbd>⌘/Ctrl</kbd>+<kbd>Z</kbd>: annulla. Il lavoro resta salvato in questo browser.</p>
+  </div>
+</aside>
+<main>
+  <svg id="svg"></svg>
+  <div id="status"></div>
+  <div id="out" hidden>
+    <div><b id="outname">anatomy.js</b> <button type="button" id="copy">Copia</button> <button type="button" id="download">Scarica</button>
+      <span id="copied"></span><button type="button" id="close" style="margin-left:auto">Chiudi</button></div>
+    <textarea id="text" readonly spellcheck="false"></textarea>
+  </div>
+</main>
+
+<script src="../data.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const svg = $('svg');
+const NS = 'http://www.w3.org/2000/svg';
+const M = {}; MUSCLES.forEach((m, i) => { M[m.id] = { ...m, num: i + 1 }; });
+
+/* ---------- Serie di tavole: ognuna è una cartella dell'atlante con il suo anatomy.js e le sue immagini ---------- */
+const SETS = [
+  { id: 'laskowski', name: 'Laskowski, 1894 (main)', dir: '../' },
+  { id: 'bougle', name: 'Bouglé, 1899 (branch tavole-bougle)', dir: '../anteprime/bougle/' },
+];
+const KEY = 'atlante-editor-contorni:';
+const fromPlates = P => Object.fromEntries(Object.entries(P).map(([k, F]) =>
+  [k, { ...F, parts: F.parts.map(([id, p, mir]) => ({ id, p: [...p], mir: !!mir })) }]));
+const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
+let set = null, data = null, orig = null, base = 0;
+let header = '/* Atlante anatomico del fitness: tavole anatomiche. */\n\n';
+let notice = '';
+const save = () => { try { localStorage.setItem(KEY + set.id, JSON.stringify({ base, data })); } catch (e) {} };
+async function loadSet(s) {
+  set = s;
+  try {
+    const t = await (await fetch(s.dir + 'anatomy.js', { cache: 'no-store' })).text();
+    orig = new Function(t + '\n;return PLATES;')();
+    const i = t.indexOf('const PLATES'); header = i > 0 ? t.slice(0, i) : '/* Atlante anatomico del fitness: tavole anatomiche. */\n\n';
+  } catch (e) { data = null; svg.innerHTML = ''; status(`Non riesco a leggere ${s.dir}anatomy.js`); return; }
+  base = hash(JSON.stringify(orig)); data = null; notice = '';
+  try {                                                   /* se anatomy.js è cambiato, il lavoro salvato non vale più */
+    const saved = JSON.parse(localStorage.getItem(KEY + s.id) || 'null');
+    if (saved && saved.base === base) { data = saved.data; notice = 'Ripreso il lavoro salvato in questo browser.'; }
+    else if (saved) notice = 'anatomy.js è cambiato dall\'ultima sessione: riparto dal file.';
+  } catch (e) { /* localStorage non disponibile */ }
+  data = data || fromPlates(orig);
+  hist.length = 0; plate = 'front'; area = -1; vtx = -1; draft = null;
+  for (const k in views) delete views[k];
+  fit(); render();
+}
+
+/* ---------- Stato ---------- */
+let plate = 'front', mus = null, area = -1, vtx = -1, showNums = true;
+let draft = null;                                         /* punti della nuova area in costruzione */
+const views = {};                                         /* viewBox per tavola */
+const hist = [];
+const snapshot = () => { hist.push(JSON.stringify(data)); if (hist.length > 200) hist.shift(); };
+const F = () => data[plate];
+
+function fit() { const f = F(); views[plate] = { x: -f.w * .05, y: -f.h * .02, w: f.w * 1.1, h: f.h * 1.04 }; }
+const toSvg = (cx, cy) => { const p = new DOMPoint(cx, cy).matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; };
+const unit = () => svg.getScreenCTM() ? 1 / svg.getScreenCTM().a : 1;   /* unità per pixel di schermo */
+const centroid = p => { let x = 0, y = 0; for (let i = 0; i < p.length; i += 2) { x += p[i]; y += p[i + 1]; } return [x / (p.length / 2), y / (p.length / 2)]; };
+const mirror = (f, p) => p.map((c, i) => i % 2 ? c : f.axis - c);
+const pts = p => { const a = []; for (let i = 0; i < p.length; i += 2) a.push(p[i].toFixed(1) + ',' + p[i + 1].toFixed(1)); return a.join(' '); };
+
+/* ---------- Disegno ---------- */
+function render() {
+  const f = F(), v = views[plate], u = unit(), r = 5 * u;
+  svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
+  svg.classList.toggle('drawing', !!draft);
+  let h = `<image href="${set.dir}${f.img}" width="${f.w}" height="${f.h}"/>`;
+  f.parts.forEach((q, i) => {
+    const cls = i === area ? 'cur' : q.id === mus ? 'mus' : '';
+    h += `<polygon class="area ${cls}" data-a="${i}" points="${pts(q.p)}"><title>${M[q.id]?.it || q.id}</title></polygon>`;
+    if (q.mir) h += `<polygon class="area ghost" points="${pts(mirror(f, q.p))}"/>`;
+  });
+  if (showNums) {
+    const seen = new Set();
+    f.parts.forEach(q => { if (seen.has(q.id)) return; seen.add(q.id); const [x, y] = centroid(q.p); h += `<text class="num" x="${x.toFixed(0)}" y="${y.toFixed(0)}">${M[q.id]?.num ?? '?'}</text>`; });
+  }
+  if (area >= 0 && f.parts[area]) {
+    const p = f.parts[area].p, n = p.length / 2;
+    for (let i = 0; i < n; i++) {                         /* pallini a metà lato: trascinandoli si aggiunge un punto */
+      const j = (i + 1) % n;
+      h += `<circle class="mid" data-m="${i}" cx="${(p[2 * i] + p[2 * j]) / 2}" cy="${(p[2 * i + 1] + p[2 * j + 1]) / 2}" r="${r * .7}"/>`;
+    }
+    for (let i = 0; i < n; i++) h += `<circle class="vtx ${i === vtx ? 'on' : ''}" data-v="${i}" cx="${p[2 * i]}" cy="${p[2 * i + 1]}" r="${r}"/>`;
+  }
+  if (draft && draft.length) {
+    h += `<polyline class="draft" points="${pts(draft)}"/>`;
+    for (let i = 0; i < draft.length; i += 2) h += `<circle class="dv" cx="${draft[i]}" cy="${draft[i + 1]}" r="${i ? r * .8 : r * 1.3}"/>`;
+  }
+  svg.innerHTML = h;
+  renderList(); status();
+}
+function renderList() {
+  const count = {}; F().parts.forEach(q => { count[q.id] = (count[q.id] || 0) + 1; });
+  $('list').innerHTML = MUSCLES.map(m => `<button type="button" data-id="${m.id}" class="${m.id === mus ? 'on' : ''} ${count[m.id] ? '' : 'zero'}">
+    <span class="n">${M[m.id].num}</span>${m.it}<span class="c">${count[m.id] || 0}</span></button>`).join('');
+  document.querySelectorAll('[data-plate]').forEach(b => b.setAttribute('aria-pressed', b.dataset.plate === plate));
+  $('nums').setAttribute('aria-pressed', showNums);
+  $('new').disabled = !mus || !!draft;
+  $('del').disabled = area < 0;
+  $('mir').disabled = area < 0;
+  $('mir').setAttribute('aria-pressed', area >= 0 && !!F().parts[area]?.mir);
+  $('undo').disabled = !hist.length;
+}
+function status(msg) {
+  if (!data) { $('status').textContent = msg || ''; return; }
+  const f = F();
+  $('status').textContent = msg || (draft ? `Nuova area per «${M[mus].it}»: ${draft.length / 2} punti. Invio o clic sul primo punto per chiudere, Esc per annullare.`
+    : area >= 0 ? `«${M[f.parts[area].id]?.it}», area ${area + 1} di ${f.parts.length} · ${f.parts[area].p.length / 2} punti${vtx >= 0 ? ` · punto ${vtx + 1} scelto` : ''}`
+    : mus ? `«${M[mus].it}»: nessuna area scelta su questa tavola.` : notice || 'Scegli un muscolo o un\'area.');
+}
+
+/* ---------- Azioni ---------- */
+function selectMuscle(id) {
+  mus = id; vtx = -1; draft = null;
+  area = F().parts.findIndex(q => q.id === id);
+  render();
+}
+function startDraft() { if (!mus) return; draft = []; area = -1; vtx = -1; render(); }
+function closeDraft() {
+  if (!draft) return;
+  if (draft.length >= 6) { snapshot(); F().parts.push({ id: mus, p: draft.map(Math.round), mir: false }); area = F().parts.length - 1; save(); }
+  draft = null; render();
+}
+function deleteArea() {
+  if (area < 0) return;
+  snapshot(); F().parts.splice(area, 1); area = F().parts.findIndex(q => q.id === mus); vtx = -1; save(); render();
+}
+function deleteVertex(i) {
+  const p = F().parts[area].p;
+  if (p.length <= 6) { status('Un\'area ha bisogno di almeno 3 punti: per toglierla usa «Elimina area».'); return; }
+  snapshot(); p.splice(2 * i, 2); vtx = -1; save(); render();
+}
+function undo() {
+  if (!hist.length) return;
+  data = JSON.parse(hist.pop());
+  if (area >= F().parts.length) area = -1;
+  vtx = -1; save(); render();
+}
+
+/* ---------- Puntatore: punti, aree, spostamento della tavola ---------- */
+let drag = null;
+svg.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  const t = e.target, [x, y] = toSvg(e.clientX, e.clientY);
+  if (draft) {
+    const near = draft.length >= 6 && Math.hypot(x - draft[0], y - draft[1]) < 8 * unit();
+    if (near) closeDraft(); else { draft.push(Math.round(x), Math.round(y)); render(); }
+    return;
+  }
+  if (t.classList.contains('vtx')) {
+    const i = +t.dataset.v;
+    if (e.altKey) { deleteVertex(i); return; }
+    vtx = i; drag = { kind: 'v', i, moved: false }; svg.setPointerCapture(e.pointerId); render(); return;
+  }
+  if (t.classList.contains('mid')) {
+    snapshot();
+    const i = +t.dataset.m, p = F().parts[area].p;
+    p.splice(2 * (i + 1), 0, Math.round(x), Math.round(y));
+    vtx = i + 1; drag = { kind: 'v', i: i + 1, moved: true, saved: true }; svg.setPointerCapture(e.pointerId); render(); return;
+  }
+  if (t.classList.contains('area') && t.dataset.a !== undefined) {
+    area = +t.dataset.a; mus = F().parts[area].id; vtx = -1;
+    drag = { kind: 'pan', x: e.clientX, y: e.clientY, moved: false }; svg.setPointerCapture(e.pointerId); render(); return;
+  }
+  drag = { kind: 'pan', x: e.clientX, y: e.clientY, moved: false, empty: true }; svg.setPointerCapture(e.pointerId);
+});
+svg.addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (drag.kind === 'v') {
+    if (!drag.saved) { snapshot(); drag.saved = true; }
+    const [x, y] = toSvg(e.clientX, e.clientY), p = F().parts[area].p;
+    p[2 * drag.i] = Math.round(x); p[2 * drag.i + 1] = Math.round(y); drag.moved = true; render(); return;
+  }
+  const u = unit(), v = views[plate];
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return;
+  v.x -= (e.clientX - drag.x) * u; v.y -= (e.clientY - drag.y) * u;
+  drag.x = e.clientX; drag.y = e.clientY; drag.moved = true; render();
+});
+const endDrag = () => {
+  if (drag?.kind === 'v' && drag.moved) save();
+  if (drag?.kind === 'pan' && drag.empty && !drag.moved) { area = -1; vtx = -1; render(); }  /* clic nel vuoto: deseleziona l'area */
+  drag = null;
+};
+svg.addEventListener('pointerup', endDrag);
+svg.addEventListener('pointercancel', endDrag);
+svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  const v = views[plate], [x, y] = toSvg(e.clientX, e.clientY);
+  const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  const k = Math.min(4, Math.max(.25, Math.exp(d * (e.ctrlKey ? .01 : .0015))));
+  const w = Math.min(F().w * 3, Math.max(F().w / 40, v.w * k)), f = w / v.w;
+  v.x = x - (x - v.x) * f; v.y = y - (y - v.y) * f; v.w = w; v.h *= f;
+  render();
+}, { passive: false });
+
+/* ---------- Tasti e pulsanti ---------- */
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA') return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if (e.key === 'Enter' && draft) { closeDraft(); return; }
+  if (e.key === 'Escape') { if (draft) draft = null; else if (!$('out').hidden) $('out').hidden = true; else { area = -1; vtx = -1; } render(); return; }
+  if ((e.key === 'Backspace' || e.key === 'Delete') && area >= 0 && vtx >= 0) { e.preventDefault(); deleteVertex(vtx); }
+});
+$('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) selectMuscle(b.dataset.id); });
+document.querySelectorAll('[data-plate]').forEach(b => b.addEventListener('click', () => {
+  plate = b.dataset.plate; area = mus ? F().parts.findIndex(q => q.id === mus) : -1; vtx = -1; draft = null;
+  if (!views[plate]) fit(); render();
+}));
+$('nums').addEventListener('click', () => { showNums = !showNums; render(); });
+$('new').addEventListener('click', startDraft);
+$('del').addEventListener('click', deleteArea);
+$('undo').addEventListener('click', undo);
+$('mir').addEventListener('click', () => { if (area < 0) return; snapshot(); F().parts[area].mir = !F().parts[area].mir; save(); render(); });
+$('set').addEventListener('change', e => loadSet(SETS.find(s => s.id === e.target.value)));
+$('reset').addEventListener('click', () => {
+  if (!confirm(`Scartare tutte le modifiche fatte nell'editor su «${set.name}» e ripartire dal suo anatomy.js?`)) return;
+  snapshot(); data = fromPlates(orig); area = -1; vtx = -1; save(); render();
+});
+
+/* ---------- Esportazione: anatomy.js completo, con l'intestazione del file originale ---------- */
+const q = s => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+function exportText() {
+  const blocks = Object.entries(data).map(([k, f]) => {
+    const rows = f.parts.map(r => `    ["${r.id}", [${r.p.map(Math.round).join(',')}]${r.mir ? ', true' : ''}]`).join(',\n');
+    return `  ${k}: { title: ${q(f.title)}, img: ${q(f.img)}, w: ${f.w}, h: ${f.h}, axis: ${f.axis}, parts: [\n${rows}\n  ] }`;
+  });
+  return header + 'const PLATES = {\n' + blocks.join(',\n') + '\n};\n';
+}
+$('export').addEventListener('click', () => { $('text').value = exportText(); $('outname').textContent = `anatomy.js · ${set.name}`; $('copied').textContent = ''; $('out').hidden = false; });
+$('close').addEventListener('click', () => { $('out').hidden = true; });
+$('copy').addEventListener('click', async () => {
+  const ta = $('text');
+  try { await navigator.clipboard.writeText(ta.value); }
+  catch (e) { ta.focus(); ta.select(); document.execCommand('copy'); }   /* su http della rete di casa l'API degli appunti non c'è */
+  $('copied').textContent = 'Copiato negli appunti.';
+});
+$('download').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([$('text').value], { type: 'text/javascript' }));
+  a.download = `anatomy-${set.id}.js`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+addEventListener('resize', () => { if (data) render(); });
+
+(async () => {                                            /* mostra solo le serie presenti su questo server */
+  const ok = await Promise.all(SETS.map(s => fetch(s.dir + 'anatomy.js', { method: 'HEAD', cache: 'no-store' }).then(r => r.ok, () => false)));
+  const avail = SETS.filter((s, i) => ok[i]);
+  if (!avail.length) { status('Nessuna serie di tavole trovata.'); return; }
+  $('set').innerHTML = avail.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+  const scelta = new URLSearchParams(location.search).get('serie');   /* editor/?serie=laskowski */
+  const first = avail.find(s => s.id === scelta) || avail[0];
+  $('set').value = first.id;
+  loadSet(first);
+})();
+}
+</script>
+</body>
+</html>
